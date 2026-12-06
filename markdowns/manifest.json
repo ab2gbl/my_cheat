@@ -15,18 +15,6 @@
       }
     },
     {
-      "slug": "summuries-cloud",
-      "metadata": {
-        "title": "Cloud",
-        "publishedAt": "2026-07-29",
-        "summary": "Cloud summary notes.",
-        "category": "DevOps",
-        "tags": ["cloud", "devops"],
-        "type": "summary",
-        "markdownPath": "/markdowns/summuries/Cloud.md"
-      }
-    },
-    {
       "slug": "summuries-django",
       "metadata": {
         "title": "Django",
@@ -36,18 +24,6 @@
         "tags": ["django", "backend", "python"],
         "type": "summary",
         "markdownPath": "/markdowns/summuries/Django.md"
-      }
-    },
-    {
-      "slug": "summuries-go",
-      "metadata": {
-        "title": "Go",
-        "publishedAt": "2026-07-29",
-        "summary": "Go summary notes.",
-        "category": "Programming",
-        "tags": ["go", "backend", "programming"],
-        "type": "summary",
-        "markdownPath": "/markdowns/summuries/Go.md"
       }
     },
     {

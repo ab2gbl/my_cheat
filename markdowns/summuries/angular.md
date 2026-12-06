@@ -117,6 +117,31 @@ export class Component {
 	}
 }
 ```
+
+### ⚡ Reactive Contexts (Advanced Signals)
+
+A **reactive context** is where Angular tracks signal reads and builds dependencies.
+
+| Term | Role |
+|---|---|
+| **Producer** | Signal being read |
+| **Consumer** | Code reading the signal |
+
+**Where Angular tracks reads**
+
+`computed` · `effect` · `afterRenderEffect` · `linkedSignal` · resource `params` · component templates (including host bindings)
+
+**Tracked vs. untracked**
+
+```ts
+effect(() => {
+  count();                 // tracked: can re-run the effect
+  untracked(() => user()); // not tracked as a dependency
+});
+```
+
+> **Key idea:** `untracked()` reads a signal without adding it as a dependency.
+
 # 📍 4. Event listeners 
  simply we use `(event)="functionToDo()"` 
  ```html
@@ -469,6 +494,156 @@ Requires initial value | ✅ Yes | ❌ No
 Stores latest value | ✅ Yes | ✅ (last N values)
 Emits current on subscribe | ✅ Yes | ✅ (if emitted before) 
 Use case | State, forms, UI data | Event history, caching
+
+
+# ⚡ 14. Change Detection (Modern Angular)
+
+Angular evaluates template bindings when it checks a view and writes to the DOM where a binding value changed. The browser paints separately.
+
+## 🔄 What triggers a check?
+
+- **Zone-based:** Zone.js tracks async work. NgZone can trigger checks after timers and events. Use `runOutsideAngular()` to avoid extra checks and `run()` to re-enter the zone.
+- **Zoneless** (default since Angular 21): Bound events, template-read signals, `AsyncPipe`, and `markForCheck()` can request checks. A plain timer assignment alone sends no notification.
+- Microtasks run after synchronous code. Timer callbacks run in later tasks. Angular can combine several notifications into one pass.
+
+## 🌳 Eager vs OnPush
+
+- **Eager** checks the view when reached. **OnPush** can skip a clean branch. A bound click marks its view and ancestors, so clean OnPush sibling branches can be skipped.
+- `[user]="user"` compares references. Mutating `user.name` keeps the reference. Copying `user` changes it. `[userName]="user.name"` compares the name string.
+
+## 🛠️ ChangeDetectorRef
+
+| Method | What it does |
+|--|--|
+| `markForCheck()` | Requests a scheduled check |
+| `detectChanges()` | Checks immediately, even while detached |
+| `detach()` | Excludes the view from scheduled checks |
+| `reattach()` | Returns the view to regular change detection |
+
+## 📡 Signals & AsyncPipe
+
+- **Signals** notify template consumers when the signal value changes. Mutating and returning the same object sends no notification with default equality.
+- **`| async`** subscribes, keeps the latest value, and marks its view when a value arrives, even with the same Observable input. It unsubscribes on destruction or when the source changes.
+- When the view is checked, Angular also evaluates its other bindings. A repeated name emission can refresh a changed status while the name text stays the same.
+
+## 🔍 Performance & debugging
+
+- **Profile first.** In Angular DevTools, compare the number and duration of checks before and after the same interaction. Frequent checks and expensive checks have different causes.
+- **Cache expensive derived values with `computed()`.** Angular still reads the computed when checking the view. It reuses the cached result until a tracked dependency changes. Use `update(items => items.map(...))` to return a new array. Copy the changed item and reuse the others.
+- **Trace stale UI.** Did the state change? What notified Angular? Was the view checked? What value did the binding return? `markForCheck()` can request a check. A stale computed needs its tracked dependency to change.
+- **Third-party callbacks.** In a zoneless app, update a template-read signal or call `markForCheck()` after a plain assignment. In a zone-based app, initialize noisy charts inside `runOutsideAngular()` and re-enter with `run()` for callbacks that need Angular to respond.
+
+# 🔄 15. Component Lifecycle — Inputs, Queries, Rendering & Cleanup
+
+![Angular lifecycle hook order](https://chatgpt.com/api/library/files/libfile_930d6db09a888191ac3f426407545a2b/download)
+
+[Open AngularLifeCycle.png](https://chatgpt.com/library?file_id=libfile_930d6db09a888191ac3f426407545a2b&account_id=personal)
+
+**Reading the diagram.** On later checks, Angular calls `ngOnChanges()` only for changed inputs. Otherwise it proceeds to `ngDoCheck()`. The final arrow marks destruction, which can happen after many checks.
+
+| Stage | What to remember |
+|---|---|
+| Creation | Constructor → first `ngOnChanges()` if inputs are set → `ngOnInit()` once per instance with initial inputs available. |
+| Input changes | `SimpleChanges` gives previous value, current value, and `firstChange`. Mutating a field keeps the input object's reference. |
+| Later checks | `ngDoCheck()`, `ngAfterContentChecked()`, and `ngAfterViewChecked()` can run again when Angular checks the component. |
+| Destruction | `ngOnDestroy()` runs once before destruction. An enclosing `@if` can destroy and recreate the instance. `[hidden]` keeps it alive. |
+
+## Queries and rendering
+
+| Need | Query, hook, or callback |
+|---|---|
+| Read projected content | `@ContentChild` → `ngAfterContentInit()` |
+| Read a child in the component's own template | `@ViewChild` → `ngAfterViewInit()` |
+| Run once after Angular updates the DOM | `afterNextRender()` |
+| Run after every Angular render while registered | `afterEveryRender()` |
+| Set padding, then measure height | `write` → `read` |
+
+Dynamic queries update as targets appear or disappear. Init hooks run once per instance. Register render callbacks in an injection context such as the constructor. They run in the browser after Angular updates the DOM. Browser paint is separate.
+
+## Cleanup
+
+| Resource | Cleanup on destruction |
+|---|---|
+| Template event listener or `AsyncPipe` subscription | Angular removes the listener or unsubscribes. |
+| Browser timer, manual listener, or third-party widget | Register the matching cleanup with `DestroyRef.onDestroy()` near setup. |
+| Manual RxJS subscription | Use `takeUntilDestroyed(this.destroyRef)`. Pass the ref explicitly in `ngOnInit()` or an event handler. |
+
+# 16. Dependency Injection — Tokens, Providers & Scope
+
+| Concept | Rule |
+|---|---|
+| Token | Runtime lookup key. Use a service class or a shared `InjectionToken<T>` object. An interface describes the type. |
+| Provider | Recipe for a token. Class and factory providers typically construct their result on first request. |
+| Injector | Resolves the token and reuses the result for that provider. |
+| Consumer | Requests a token via constructor injection or `inject()` in an injection context, such as a field initializer. |
+
+| Provider | What you get |
+|---|---|
+| `useValue` | Exact supplied value, e.g. `MAT_DATE_LOCALE` receives `'fr-FR'`. |
+| `useClass` | Instance created for this provider. Separate providers can create separate objects of the same class. |
+| `useExisting` | Alias to an existing token. Angular Forms uses the existing `RcFormatDirective` as a value accessor. |
+| `useFactory` | Function result. `HttpLoaderFactory` takes `HttpClient` through `deps` and returns a translation loader. |
+| `multi: true` | Array of contributions, e.g. `HTTP_INTERCEPTORS`. |
+| `provideX()` | Helper that bundles provider registrations. |
+
+**Lookup:** Local element → eligible ancestor elements → applicable module or environment injectors. First match wins.
+
+| Scope or option | Effect |
+|---|---|
+| Root | Shared by consumers resolving root, including lazy features without an override. Reset session state explicitly, as the app does for eKYC. |
+| Lazy module or route | Consumers resolving that provider share its result. Lifetime follows the owning injector. |
+| Component | A locally class-provided service belongs to each component instance and can be shared with descendants. |
+| `self` / `skipSelf` / `host` | Search only locally / start above local / limit element lookup to the host boundary. |
+| `optional` | Return `null` if lookup finds no provider. |
+
+**Debugging:** Missing provider → verify token identity and lookup limits. Wrong instance → trace the nearest provider. Stale state → check scope and reset points.
+
+# 🌀 17. RxJS & HTTP — Requests, UI State & Sharing
+
+| Concept | Rule |
+|---|---|
+| Observable / observer / subscription | Stream / receiving callbacks / handle returned by subscribe. |
+| HttpClient | Each independent subscription starts a request. AsyncPipe subscribes and cleans up with its view. |
+| pipe, map, filter | Build a new stream. Map transforms each emission. Filter lets selected emissions through. For one emitted array, use RxJS map with array filter inside. |
+| debounceTime | Emit the latest pending value after a pause. A downstream switchMap switches only when that debounced value arrives. |
+
+| Operator | When B arrives while A runs |
+|---|---|
+| switchMap | Unsubscribe from A and start B. |
+| concatMap | Queue B until A completes. |
+| mergeMap | Run B alongside A if capacity allows. Results follow emission order. |
+| exhaustMap | Drop B while A is active. |
+
+| Pattern | Result |
+|---|---|
+| catchError inside switchMap | Recover the failed request and keep listening for future actions. Emit a distinct error state so a failed request differs from a successful empty result. |
+| catchError outside switchMap with of(...) | Replace the whole pipeline. The fallback emits and completes. |
+| startWith inside switchMap | Emit loading for each request. Outside after switchMap emits once per subscription. Before switchMap seeds its input. |
+| shareReplay({ bufferSize: 1, refCount: true }) | Subscribers to the same shared stream share work. A successful completed GET can replay its result. If everyone leaves while the GET is pending, it is aborted and a later subscriber starts fresh. Separate method calls that build separate streams still make separate requests. |
+
+## 🌐 HTTP interceptors
+
+- Use an interceptor to apply shared behavior to matching HTTP requests.
+- Clone to set a header and pass the clone to `next()`. Forward the original with `next(req)` when it needs no changes.
+- Use `withInterceptors([...])` for functional interceptors or `HTTP_INTERCEPTORS` with `multi: true` for class-based interceptors.
+
+## 🔍 Search example
+
+```ts
+const ticketState$ = ticketQuery$.pipe(
+  debounceTime(300),
+  switchMap(query => ticketApi.search(query).pipe(
+    map(tickets => ({ status: 'success' as const, tickets })),
+    catchError(() => of({ status: 'error' as const })),
+    startWith({ status: 'loading' as const })
+  )),
+  shareReplay({ bufferSize: 1, refCount: true })
+);
+```
+
+- Debounce the query. If B is typed at 100 ms, it reaches `switchMap` at 400 ms. A response arriving at 250 ms can still reach the UI.
+- The inner pipe emits loading and handles each request’s error. Both consumers subscribe to the same shared stream.
+
 <!--stackedit_data:
 eyJoaXN0b3J5IjpbLTEzMjc4NDQ4NTddfQ==
 -->
